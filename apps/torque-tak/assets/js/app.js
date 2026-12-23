@@ -168,6 +168,7 @@ const PG_VDI=new Set(["S45C","SCM440","SS400","FC250"]);
    나사 고정제 (혐기성 threadlocker)
    bk/pv : M10 강재 볼트·너트, 24h @22°C, ISO 10964 [N·m]
    출처  : Henkel 공식 TDS 및 제품 스펙 (src 필드에 표기)
+   243 = TDS 2025-04 (예전 값 26/24는 구판) · 290 = TDS 2022-02 (예전 값 20/10은 틀린 값)
    ══════════════════════════════════════════════════════════ */
 const LOCK={
   none:{label:"없음",  full:"나사 고정제 없음", bk:0, pv:0, desc:"고정제를 쓰지 않습니다"},
@@ -175,23 +176,24 @@ const LOCK={
         src:"TDS", desc:"M2~M6 · 표준 공구로 분해 · 소경 볼트 전용"},
   L242:{label:"242",  full:"LOCTITE 242 (파랑·중강도)", bk:12, pv:5,  dmin:6, dmax:20, tmax:150, red:false,
         src:"공표값", desc:"M6~M20 · 범용 중강도"},
-  L243:{label:"243",  full:"LOCTITE 243 (파랑·중강도·내유)", bk:26, pv:24, dmin:6, dmax:20, tmax:150, red:false,
+  L243:{label:"243",  full:"LOCTITE 243 (파랑·중강도·내유)", bk:22, pv:9, dmin:6, dmax:20, tmax:150, red:false,
         src:"TDS", desc:"M6~M20 · 유분 오염 허용 · 가장 널리 쓰임"},
   L271:{label:"271",  full:"LOCTITE 271 (빨강·고강도)", bk:26, pv:33, dmin:8, dmax:25, tmax:150, red:true,
         src:"제품 스펙", desc:"M8~M25 · 분해에 250°C 가열 필요"},
   L272:{label:"272",  full:"LOCTITE 272 (주황·고강도·내열)", bk:22, pv:24, dmin:8, dmax:36, tmax:200, red:true,
         src:"제품 스펙", desc:"200°C까지 · 분해에 가열 필요"},
-  L290:{label:"290",  full:"LOCTITE 290 (초록·침투형)", bk:20, pv:10, dmin:3, dmax:20, tmax:150, red:false,
-        src:"공표값", wick:true, desc:"조립 후 모세관 침투 도포"}
+  L290:{label:"290",  full:"LOCTITE 290 (초록·침투형)", bk:10, pv:29, dmin:3, dmax:20, tmax:150, red:false,
+        src:"TDS", wick:true, desc:"조립 후 모세관 침투 도포 · 분해에 250°C 가열이 필요할 수 있음"}
 };
 
-/* 호칭경 보정 — LOCTITE 243 TDS 실측 3점 (M6:3 / M10:26 / M16:44 N·m) 기반 로그-로그 보간 */
-const LOCK_PTS=[[6,3/26],[10,1],[16,44/26]];
-/* 입력: 호칭경 d [mm] / 출력: M10 대비 고정제 토크 배율(무차원). M10에서 1, M6 ≈ 0.115, M16 ≈ 1.69 */
+/* 호칭경 보정 — LOCTITE 243 TDS(2025-04) 실측 3점 (M6:9 / M10:22 / M16:50 N·m) 기반 로그-로그 보간.
+   M6·M16 값을 공개한 제품이 243뿐이라 다른 등급에도 같은 배율을 쓴다. */
+const LOCK_PTS=[[6,9/22],[10,1],[16,50/22]];
+/* 입력: 호칭경 d [mm] / 출력: M10 대비 고정제 토크 배율(무차원). M10에서 1, M6 ≈ 0.41, M16 ≈ 2.27 */
 function lockSizeF(d){
   const P=LOCK_PTS, sl=(i,j)=>Math.log(P[j][1]/P[i][1])/Math.log(P[j][0]/P[i][0]);
-  /* M6 미만은 실측 구간 밖 — 적합 구간의 지수(약 4.2)를 그대로 외삽하면
-     과소평가가 심해지므로 물리 하한(면적×반경 ∝ d³)으로 제한한다. */
+  /* M6 미만은 실측 구간 밖 — M6~M10 구간의 지수(약 1.75)로 외삽하되, TDS가 바뀌어 지수가
+     커져도 과소평가하지 않게 물리 한계(면적×반경 ∝ d³)의 3을 넘지 않게 한다. */
   if(d<P[0][0]) return P[0][1]*Math.pow(d/P[0][0],Math.min(3,sl(0,1)));
   if(d>=P[2][0]) return P[2][1]*Math.pow(d/P[2][0],sl(1,2));
   const i=d<P[1][0]?0:1;
@@ -719,7 +721,7 @@ function compute(o,_probe){
   let adhBase=null;
   if(L.bk>0){
     const eng = hasLe ? o.Le : nutH(d);
-    /* 이탈(breakaway)과 프리베일링 중 큰 쪽으로 보수 산정한다. 271·272는 프리베일이 더 커서
+    /* 이탈(breakaway)과 프리베일링 중 큰 쪽으로 보수 산정한다. 271·272·290은 프리베일이 더 커서
        실제로 쓰이는 값이 이탈 토크가 아니다 — 화면에 어느 쪽을 썼는지 밝힌다. */
     adhBase = L.pv>L.bk ? "pv" : "bk";
     Tadh = Math.max(L.bk,L.pv) * lockSizeF(d) * (eng/nutH(d)) * (M.act||0.0001);
@@ -1472,7 +1474,7 @@ function renderRemoval(){
   if(!R||!R.Trem||R.remRatio==null){card.hidden=true;return;}
   card.hidden=false;
   const L=R.L;
-  $("remGrade").textContent=L.label+" · "+(L.red?"고강도":L.bk>=12?"중강도":"저강도");
+  $("remGrade").textContent=L.label+" · "+(L.red?"고강도":Math.max(L.bk,L.pv)>=12?"중강도":"저강도");
   $("remGrade").className="rem-tag"+(L.red?" red":" blue");
   $("remVal").textContent=sig3(R.Trem);
   $("remRange").textContent="산포 감안 "+sig3(R.Trem*0.7)+" ~ "+sig3(R.Trem*1.3)+" N·m · 체결 토크의 "
@@ -1497,7 +1499,7 @@ function renderRemoval(){
       +(R.M.act<1?" 단, 비활성 모재라 실제 강도는 더 낮을 수 있습니다.":"");
   }
   if(R.d<6) foot.innerHTML+=' <span style="color:var(--ink-3)">M6 미만은 TDS 실측 구간 밖이라 외삽값입니다.</span>';
-  /* 271·272는 프리베일링 토크가 이탈 토크보다 커서 그쪽을 쓴다 — 라벨만 보고
+  /* 271·272·290은 프리베일링 토크가 이탈 토크보다 커서 그쪽을 쓴다 — 라벨만 보고
      "이탈 토크"로 읽으면 TDS 값과 대조가 안 맞는다 */
   if(R.adhBase==="pv")
     foot.innerHTML+=' <span style="color:var(--ink-3)">'+L.label+'은 프리베일링 토크 '+L.pv
@@ -2544,7 +2546,7 @@ function openSheet(mode){
   }else if(mode==="lock"){
     strip("수치는 Henkel TDS 공칭값(M10·강재·24h·ISO 10964)입니다. 실제 제품 TDS로 반드시 대조하세요.");
     Object.entries(LOCK).forEach(([k,v])=>opt(S.lock===k,v.full,
-      v.bk>0?v.desc+" · M10 이탈 "+v.bk+" N·m ("+v.src+")":v.desc,
+      v.bk>0?v.desc+" · M10 이탈 "+v.bk+" · 프리베일 "+v.pv+" N·m ("+v.src+")":v.desc,
       ()=>{S.lock=k;closeSheet();render();}));
   }else if(mode==="washer"){
     strip("연질 모재(알루미늄·SPCC·수지)에 고강도 볼트를 쓰면 와셔 없이는 좌면이 함몰됩니다. "

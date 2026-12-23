@@ -214,7 +214,6 @@ input{font:inherit;color:inherit;background:none;border:0;outline:0}
 #draw{display:block;width:100%;height:auto;max-width:440px;margin:0 auto}
 /* 슬라이더 — 트랙·레일·채움, 눈금(최소·적합·상한)과 라벨, 썸, 적합 진입 시 "탁!" 애니메이션 */
 .le-ctl{padding:6px 18px 18px}
-.le-ctl[inert]{opacity:.45}               /* 탭 모재를 고르기 전 — 눈금 기준이 없어 잠근다 */
 .track{position:relative;height:46px;touch-action:none;display:flex;align-items:center;cursor:grab}
 .track:active{cursor:grabbing}
 .rail{position:absolute;left:0;right:0;height:8px;border-radius:var(--r-full);background:var(--line-2);overflow:hidden}
@@ -312,6 +311,7 @@ input{font:inherit;color:inherit;background:none;border:0;outline:0}
   text-align:left;line-height:1.45;transition:background .14s var(--ease)}
 .le-fit:active{transform:scale(.985)}
 .le-fit b{font-weight:800}
+.mat-note{background:var(--warn-tint);color:var(--warn)}   /* 탭 모재가 기본값이라는 안내 — 토크가 바뀌는 일이라 주의색 */
 .slv-desc{font-size:11.5px;font-weight:500;color:var(--ink-3);line-height:1.5;margin-top:7px}
 
 /* 아코디언 — grid-template-rows 0fr ↔ 1fr로 높이를 애니메이션한다 */

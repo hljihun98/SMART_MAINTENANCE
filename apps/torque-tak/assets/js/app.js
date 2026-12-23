@@ -1170,7 +1170,9 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",
 /* 앱 상태 S — 사용자 입력의 전부. render는 S만 보고 compute 입력을 만들고, saveState가 통째로 저장한다.
    spec 사양 문자열 · cls/head/mat/k/washer/lock 선택값(표의 키) · preload [%] · Le 물림 [mm]
    loadType/load 작용 하중 [N] · headAuto 머리를 문자열이 정하는지 · shank 비나사부 [mm] · slevel 해석 수준 */
-const S={spec:"M5-12",cls:"12.9",head:"std",mat:"S45C",k:"dry",washer:"none",lock:"none",
+/* mat은 null로 시작한다 — 예전 기본값 S45C를 알루미늄 탭에서 안 바꾸면 토크가 약 2배로 나왔다.
+   matPicked는 사용자가 직접 골랐는지 — 이 키가 없는 예전 저장값의 S45C는 기본값일 수 있어 다시 묻는다 */
+const S={spec:"M5-12",cls:"12.9",head:"std",mat:null,matPicked:false,k:"dry",washer:"none",lock:"none",
          kPrev:null,                 // 고정제를 골라 체결 조건이 자동으로 바뀌었을 때 돌아갈 원래 조건
          preload:70,Le:0,loadType:"none",load:0,headAuto:true,
          shank:0,slevel:"embed",     // shank 0 = 비나사부 미고려
@@ -1237,6 +1239,8 @@ function loadState(){
      아무것도 선택되지 않은 채 그 등급으로 계산된다 */
   if(CLS_SEG.indexOf(o.cls)>=0)S.cls=o.cls;
   pick("head",HEAD); pick("mat",MAT); pick("k",KF);
+  S.matPicked=o.matPicked===true||(S.mat!==null&&S.mat!=="S45C");
+  if(!S.matPicked)S.mat=null;
   pick("washer",WASHER); pick("lock",LOCK); pick("kPrev",KF);
   /* kPrev가 생기기 전 저장값은 고정제를 골라도 체결 조건이 건식으로 남아 있다 — 한 번 맞춰 준다.
      그 뒤에 사용자가 일부러 건식을 고른 저장값에는 kPrev 키가 있으므로 건드리지 않는다 */
@@ -1266,6 +1270,26 @@ const IC={
 /* ══════════════════════════════════════════════════════════
    렌더
    ══════════════════════════════════════════════════════════ */
+/* 결과 영역을 비운다 — 사양 오류나 탭 모재 미선택처럼 계산할 수 없을 때.
+   title·desc는 판정 띠, note는 물림 카드 안내 문구 */
+function blankResult(title,desc,note){
+  /* 이전 사양의 결과를 남기지 않는다 — R이 남아 있으면 화면은 "—"인데 복사 버튼은
+     직전 사양의 토크를 복사하고, 분해 토크 카드·계산 근거가 옛 사양 값을 계속 보였다 */
+  R=null;
+  setState("idle"); $("digits").textContent="—"; lastDigits="";
+  $("bandWrench").textContent=""; $("bandForce").textContent="";
+  $("vTitle").textContent=title; $("vDesc").textContent=desc;
+  $("vIcon").innerHTML=IC.na; lastIcon=null;   // 직접 덮었으니 가드도 풀어둬야 복구된다
+  ["sForce","sUtil","sBreak","leRead"].forEach(i=>$(i).textContent="—");
+  $("draw").innerHTML=""; $("chkList").innerHTML=""; $("chkTags").innerHTML="";
+  lastChkKey=null;                             // 목록을 비웠으니 가드도 풀어야 복구된다
+  $("remCard").hidden=true; $("gripRow").hidden=true; $("leFit").hidden=true;
+  $("lenWrap").hidden=true; $("leReset").hidden=true;
+  $("leNote").textContent=note;
+  $("basis").innerHTML=""; $("measBody").innerHTML=""; $("measSumm").textContent="";
+  $("measWarn").textContent=""; $("measCnt").textContent="—";
+}
+
 /* 화면 전체 갱신 — S → parse → 볼트 길이 우선 물림 유도 → compute → R → 각 영역.
    fast=true는 슬라이더 드래그 중 경로: 숫자·검토 목록·분해 토크·단면도·슬라이더만 갱신하고
    칩·세그먼트·계산 근거·실측 대조·저장은 건너뛴다(드래그가 끝나면 전체 render가 다시 돈다). */
@@ -1275,22 +1299,9 @@ function render(fast){
   if(!fast){ pr.innerHTML=""; $("clearBtn").classList.toggle("show",S.spec.length>0); }
 
   if(P.err){
-    /* 이전 사양의 결과를 남기지 않는다 — R이 남아 있으면 화면은 "—"인데 복사 버튼은
-       직전 사양의 토크를 복사하고, 분해 토크 카드·계산 근거가 옛 사양 값을 계속 보였다 */
-    R=null;
     $("err").textContent=P.err; $("err").hidden=false;
-    setState("idle"); $("digits").textContent="—"; lastDigits="";
-    $("bandWrench").textContent=""; $("bandForce").textContent="";
-    $("vTitle").textContent="사양 입력 필요"; $("vDesc").textContent="";
-    $("vIcon").innerHTML=IC.na; lastIcon=null;   // 직접 덮었으니 가드도 풀어둬야 복구된다
-    ["sForce","sUtil","sBreak","leRead"].forEach(i=>$(i).textContent="—");
-    $("draw").innerHTML=""; $("chkList").innerHTML=""; $("chkTags").innerHTML="";
-    lastChkKey=null;                             // 목록을 비웠으니 가드도 풀어야 복구된다
-    $("remCard").hidden=true; $("gripRow").hidden=true; $("leFit").hidden=true;
-    $("lenWrap").hidden=true; $("leReset").hidden=true;
-    $("leNote").textContent="사양을 바로잡으면 물림 검토가 다시 나옵니다";
-    $("basis").innerHTML=""; $("measBody").innerHTML=""; $("measSumm").textContent="";
-    $("measWarn").textContent=""; $("measCnt").textContent="—";
+    $("matPick").hidden=true;
+    blankResult("사양 입력 필요","","사양을 바로잡으면 물림 검토가 다시 나옵니다");
     buildQuick(); return;
   }
   $("err").hidden=true;
@@ -1299,6 +1310,18 @@ function render(fast){
      '표준'으로 돌아가 접시 M6 10.9가 10.7 → 18.6 N·m(+74%)로 조용히 바뀌었다. */
   if(!P.headAssumed){S.head=P.head;S.headAuto=true;}
   else if(S.headAuto)S.head="std";
+  /* 탭 모재를 고르기 전에는 계산하지 않는다 — 물림이 얕으면 재질에 따라 권장 토크가 절반 이하로 갈린다 */
+  const noMat=!S.mat;
+  $("matPick").hidden=!noMat;
+  $("leCtl").toggleAttribute("inert",noMat);     // 눈금이 모재로 정해지므로 고르기 전에는 잠근다
+  if(noMat){
+    blankResult("탭 모재를 고르세요","재질에 따라 권장 토크가 크게 달라질 수 있습니다",
+                "탭 모재를 고르면 물림 깊이를 맞출 수 있습니다");
+    $("bandWrench").innerHTML="<b>탭 모재 선택 필요</b>";
+    buildQuick();
+    if(!fast){buildSegs(); ensureChipVisible(); showRows(); queueSave();}
+    return;
+  }
   /* 볼트 길이 우선 — 길이가 바뀌면 판재(체결 두께)는 그대로 두고 물림이 따라온다.
      길이 슬라이더·사양 직접 편집·머리 형상 변경이 전부 여기로 모인다.
      S.grip은 체결 두께 Lk(판재 두께)다. 접시는 카운터싱크가 판재 안에 들어가므로
@@ -1432,15 +1455,20 @@ function render(fast){
   updateSlider(false); drawSection();
   if(fast) return;                      // 드래그 중에는 여기서 종료
   buildQuick(); buildSegs(); ensureChipVisible();
-  $("vMat").textContent=MAT[S.mat].label;
+  showRows();
+  writeBasis(); fillMeas();
+  queueSave();
+}
+
+/* 체결 조건 행의 현재 값과 선택 입력(하중·비나사부) 블록 — 모재를 고르기 전에도 보여야 한다 */
+function showRows(){
+  $("vMat").textContent=S.mat?MAT[S.mat].label:"선택하세요";
   $("vHead").textContent=HEAD[S.head].label;
   $("vK").textContent=KF[S.k].label;
   $("vWasher").textContent=WASHER[S.washer].label;
   $("vLock").textContent=LOCK[S.lock].label;
   $("loadClr").hidden=S.loadType==="none";
   updateShankUI();
-  writeBasis(); fillMeas();
-  queueSave();
 }
 
 /* 비나사부 블록 — 입력이 있을 때만 해석 수준을 노출하고, 왜 못 쓰는지도 알려준다 */
@@ -2565,7 +2593,7 @@ function openSheet(mode){
   if(mode==="mat"){
     strip("알루미늄은 필요 물림 깊이가 강재의 약 2배이고 한계 면압도 낮습니다. 실제 재질로 반드시 바꾸세요.");
     Object.entries(MAT).forEach(([k,v])=>opt(S.mat===k,v.label,v.desc+" · σu "+v.su+" / 한계면압 "+v.pG+" MPa",
-      ()=>{S.mat=k;closeSheet();render();}));
+      ()=>{S.mat=k;S.matPicked=true;closeSheet();render();}));
   }else if(mode==="head"){
     strip("접시·버튼은 머리 내력 80%가 규격값(ISO 10642), 조임 축력 52%는 제조사 공표값입니다. "
          +"저두 0.50은 사내 파단 시험 1점에 맞춘 자체값이라 근거가 가장 얇습니다. "

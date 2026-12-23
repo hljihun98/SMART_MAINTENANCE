@@ -99,6 +99,8 @@
         <span class="vdot"><svg id="vIcon" viewBox="0 0 24 24"></svg></span>
         <span class="vtxt"><b id="vTitle">—</b><span id="vDesc"></span></span>
       </div>
+      <!-- 탭 모재를 고르기 전에만 보인다 — 체결 조건 카드까지 내려가지 않고 바로 시트를 연다 -->
+      <button class="le-fit" id="matPick" data-sheet="mat" hidden><b>탭 모재 고르기</b></button>
     </div>
     <div class="stats">
       <div class="stat"><div class="k">달성 축력</div><div class="v" id="sForce">—</div></div>
@@ -142,7 +144,7 @@
       <span class="v" id="leRead">—</span>
     </div>
     <div class="draw-box"><svg id="draw" viewBox="0 0 340 200" role="img" aria-label="볼트 체결부 단면도"></svg></div>
-    <div class="le-ctl">
+    <div class="le-ctl" id="leCtl">
       <div id="lenWrap" hidden>
         <div class="sl-h"><span>볼트 길이</span><b id="lenRead">—</b></div>
         <div class="track track-sm" id="ltrack" role="slider" aria-label="볼트 길이" tabindex="0" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">

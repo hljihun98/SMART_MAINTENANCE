@@ -214,6 +214,7 @@ input{font:inherit;color:inherit;background:none;border:0;outline:0}
 #draw{display:block;width:100%;height:auto;max-width:440px;margin:0 auto}
 /* 슬라이더 — 트랙·레일·채움, 눈금(최소·적합·상한)과 라벨, 썸, 적합 진입 시 "탁!" 애니메이션 */
 .le-ctl{padding:6px 18px 18px}
+.le-ctl[inert]{opacity:.45}               /* 탭 모재를 고르기 전 — 눈금 기준이 없어 잠근다 */
 .track{position:relative;height:46px;touch-action:none;display:flex;align-items:center;cursor:grab}
 .track:active{cursor:grabbing}
 .rail{position:absolute;left:0;right:0;height:8px;border-radius:var(--r-full);background:var(--line-2);overflow:hidden}

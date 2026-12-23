@@ -1171,6 +1171,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",
    spec 사양 문자열 · cls/head/mat/k/washer/lock 선택값(표의 키) · preload [%] · Le 물림 [mm]
    loadType/load 작용 하중 [N] · headAuto 머리를 문자열이 정하는지 · shank 비나사부 [mm] · slevel 해석 수준 */
 const S={spec:"M5-12",cls:"12.9",head:"std",mat:"S45C",k:"dry",washer:"none",lock:"none",
+         kPrev:null,                 // 고정제를 골라 체결 조건이 자동으로 바뀌었을 때 돌아갈 원래 조건
          preload:70,Le:0,loadType:"none",load:0,headAuto:true,
          shank:0,slevel:"embed",     // shank 0 = 비나사부 미고려
          lenSlider:true,             // 볼트 길이도 슬라이더로 조절할지 (선택 · 기본 켜짐)
@@ -1185,6 +1186,21 @@ let lePending=null;                  // 길이가 판재보다 짧아 보류 중
    현장에서 같은 체결부를 반복해 보는 도구다. 새로 고칠 때마다 M5-12·S45C로
    돌아가면 매번 다시 세팅해야 한다. 저장값은 표에서 사라졌을 수 있으니
    키 존재를 하나씩 확인하고 받는다 — 못 믿을 입력으로 취급한다. */
+/* 나사 고정제를 바꾼다 — 고정제는 젖은 채로 조이므로 윤활로 작용한다(μ 0.14). 예전에는 고정제만 바뀌고
+   체결 조건이 건식(μ 0.18)으로 남아 권장 토크가 약 25% 높게 나왔다(M5-10 12.9 S45C Le 5: 9.20 → 7.37 N·m).
+   건식·스테인리스 건식일 때만 '나사 고정제'로 옮기고 원래 조건을 기억해 두었다가, 고정제를 빼면 되돌린다.
+   오일·도금·몰리브덴은 μ가 이미 더 낮아(토크가 낮은 쪽) 그대로 둔다. 반환: 바뀐 체결 조건의 키 | null */
+function pickLock(k){
+  const was=S.k;
+  S.lock=k;
+  if(k!=="none"){
+    if(S.k==="dry"||S.k==="sus"){S.kPrev=S.k;S.k="lock";}
+  }else{
+    if(S.kPrev&&S.k==="lock")S.k=S.kPrev;
+    S.kPrev=null;
+  }
+  return S.k!==was?S.k:null;
+}
 /* v2 — grip의 뜻이 바뀌었다(머리 밑 원통 구간 → 체결 두께 Lk). v1 값을 그대로 읽으면
    접시머리에서 물림이 머리 높이만큼 조용히 어긋나므로 키를 올려 새로 시작한다. */
 const LS_KEY="torque-tak/v2";
@@ -1217,7 +1233,10 @@ function loadState(){
      아무것도 선택되지 않은 채 그 등급으로 계산된다 */
   if(CLS_SEG.indexOf(o.cls)>=0)S.cls=o.cls;
   pick("head",HEAD); pick("mat",MAT); pick("k",KF);
-  pick("washer",WASHER); pick("lock",LOCK);
+  pick("washer",WASHER); pick("lock",LOCK); pick("kPrev",KF);
+  /* kPrev가 생기기 전 저장값은 고정제를 골라도 체결 조건이 건식으로 남아 있다 — 한 번 맞춰 준다.
+     그 뒤에 사용자가 일부러 건식을 고른 저장값에는 kPrev 키가 있으므로 건드리지 않는다 */
+  if(!("kPrev" in o)&&S.lock!=="none")pickLock(S.lock);
   if(PL_SEG.indexOf(+o.preload)>=0)S.preload=+o.preload;
   if(typeof o.slevel==="string"&&SLV_RANK[o.slevel]!=null)S.slevel=o.slevel;
   if(LOAD_SEG.some(x=>x.v===o.loadType))S.loadType=o.loadType;
@@ -2542,12 +2561,14 @@ function openSheet(mode){
   }else if(mode==="k"){
     strip("마찰계수 μ는 VDI 2230 표 A5 등급값입니다. 등급 폭이 넓어 토크가 ±30%까지 갈리므로 "
          +"실제 표면 상태로 고르세요 — 방청유가 남아 있는 볼트에 건식 값을 쓰면 과체결됩니다.");
-    Object.entries(KF).forEach(([k,v])=>opt(S.k===k,v.label,v.desc,()=>{S.k=k;closeSheet();render();}));
+    Object.entries(KF).forEach(([k,v])=>opt(S.k===k,v.label,v.desc,()=>{S.k=k;S.kPrev=null;closeSheet();render();}));
   }else if(mode==="lock"){
-    strip("수치는 Henkel TDS 공칭값(M10·강재·24h·ISO 10964)입니다. 실제 제품 TDS로 반드시 대조하세요.");
+    strip("수치는 Henkel TDS 공칭값(M10·강재·24h·ISO 10964)입니다. 실제 제품 TDS로 반드시 대조하세요. "
+         +"고정제를 고르면 체결 조건도 건식에서 '나사 고정제'(μ "+KF.lock.mu+")로 함께 바뀝니다.");
     Object.entries(LOCK).forEach(([k,v])=>opt(S.lock===k,v.full,
       v.bk>0?v.desc+" · M10 이탈 "+v.bk+" · 프리베일 "+v.pv+" N·m ("+v.src+")":v.desc,
-      ()=>{S.lock=k;closeSheet();render();}));
+      ()=>{const c=pickLock(k);closeSheet();render();
+        if(c)toast("체결 조건도 함께 바뀌었습니다: "+KF[c].label);}));
   }else if(mode==="washer"){
     strip("연질 모재(알루미늄·SPCC·수지)에 고강도 볼트를 쓰면 와셔 없이는 좌면이 함몰됩니다. "
          +"스프링 와셔는 치수만 반영합니다 — 적정 축력에서는 눌려 평와셔와 같아지고 이완을 막지 못합니다.");

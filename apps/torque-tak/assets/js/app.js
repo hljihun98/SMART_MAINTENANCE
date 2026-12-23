@@ -1201,6 +1201,10 @@ function pickLock(k){
   }
   return S.k!==was?S.k:null;
 }
+/* 물림 깊이가 미설정이라 권장 토크를 낼 수 없는 상태 — 화면·복사·계산 근거·사내 대조가 함께 본다.
+   compute는 적합 기준이나 볼트 길이 한도를 가정해 값을 내지만(단면도·눈금용) 토크로 보여 주지는 않는다.
+   물릴 나사부가 아예 없는 경우(noReach)는 이유가 다르므로 기존 문구를 그대로 쓴다. */
+const needLe=()=>!!R&&!R.hasLe&&!R.noReach;
 /* v2 — grip의 뜻이 바뀌었다(머리 밑 원통 구간 → 체결 두께 Lk). v1 값을 그대로 읽으면
    접시머리에서 물림이 머리 높이만큼 조용히 어긋나므로 키를 올려 새로 시작한다. */
 const LS_KEY="torque-tak/v2";
@@ -1353,7 +1357,13 @@ function render(fast){
   /* 히어로 영역 — 판정 색, 권장 토크 숫자, 토크렌치 ±10% 범위, 산포 축력 범위, 판정 문구 */
   setState(R.lvl);
   /* 걸 수 있는 축력이 0이면 권장 토크라는 값이 없다 — 0.00을 띄우면 계산된 권장값으로 읽힌다 */
-  if(R.Trec>0){
+  if(needLe()){
+    /* 물림을 모르면 숫자를 내지 않는다 — 예전에는 볼트가 길이만큼 다 물린다고 가정해
+       M5-10 고정제가 7.37(Le 5)이 아니라 10.5 N·m로 떴고, 그 값이 그대로 현장에 쓰일 수 있었다 */
+    setDigits("—");
+    $("bandWrench").innerHTML="<b>물림 깊이 입력 필요</b>";
+    $("bandForce").textContent="볼트가 탭에 실제로 물린 길이를 넣으면 권장 토크가 나옵니다";
+  }else if(R.Trec>0){
     setDigits(sig3(R.Trec));
     $("bandWrench").innerHTML="토크렌치 ±10% → <b>"+sig3(R.Trec*.9)+" ~ "+sig3(R.Trec*1.1)+"</b> N·m";
     $("bandForce").innerHTML="실제 축력은 마찰 산포로 <b>"+f0(R.Flo)+" ~ "+f0(R.Fhi)+" N</b> 범위";
@@ -1365,7 +1375,9 @@ function render(fast){
 
   $("verdict").classList.toggle("idle",R.lvl==="idle");
   $("vTitle").textContent=R.tag;
-  $("vDesc").textContent=R.txt;
+  /* compute의 미설정 문구는 "가정 물림으로 토크를 냈다"는 설명이라 토크를 숨긴 화면과 맞지 않는다 */
+  $("vDesc").textContent=needLe()&&R.lvl==="idle"
+    ?"뽑힘·나사산 수는 물림을 넣어야 판정합니다 · 적합 기준 "+f1(R.LeOk)+" mm":R.txt;
   if(R.lvl!==lastIcon){                 // 아이콘은 판정이 바뀔 때만 다시 만든다
     lastIcon=R.lvl;
     $("vIcon").innerHTML=R.lvl==="ok"?IC.ok:R.lvl==="bad"?IC.bad:R.lvl==="warn"?IC.warn
@@ -1373,11 +1385,11 @@ function render(fast){
     $("vIcon").querySelectorAll("path").forEach(p=>p.setAttribute("stroke","#fff"));
   }
 
-  /* 통계 3칸 — 달성 축력 [N] · 항복 이용률 [%] · 예상 파단 토크 [N·m] */
-  $("sForce").innerHTML=f0(R.Feff)+'<small>N</small>';
-  $("sUtil").innerHTML=pctCmp(R.util,[0.90,1.0]).replace("%","")+'<small>%</small>';
+  /* 통계 3칸 — 달성 축력 [N] · 항복 이용률 [%] · 예상 파단 토크 [N·m]. 셋 다 물림에 좌우되므로 미설정이면 비운다 */
+  $("sForce").innerHTML=(needLe()?"—":f0(R.Feff))+'<small>N</small>';
+  $("sUtil").innerHTML=(needLe()?"—":pctCmp(R.util,[0.90,1.0]).replace("%",""))+'<small>%</small>';
   /* 물릴 나사부가 없으면 파단 토크도 없다 — 권장 토크와 같이 "—"로 둔다 (0.00은 계산값으로 읽힌다) */
-  $("sBreak").innerHTML=(R.Tbreak>0?sig3(R.Tbreak):"—")+'<small>N·m</small>';
+  $("sBreak").innerHTML=(R.Tbreak>0&&!needLe()?sig3(R.Tbreak):"—")+'<small>N·m</small>';
 
   /* 볼트 길이 슬라이더는 선택 — 켰을 때만 두 줄짜리 레이아웃이 된다 */
   const lo=lenOn();
@@ -1407,10 +1419,9 @@ function render(fast){
                         ? "비나사부 "+f1(S.shank)+" + 불완전 나사 "+f1(2*R.p)+" mm — 물림은 "+f1(cap)+" mm까지입니다"
                         : "볼트 길이 "+P.len+" mm 안에서 물림은 "+f1(cap)+" mm까지입니다")
     : R.hasLe       ? R.threads.toFixed(1)+"산 물림 · 최소 "+f1(R.LeMin)+" / 적합 "+f1(R.LeOk)+" mm"
-    /* 미설정이어도 무엇을 가정하고 토크를 냈는지는 밝힌다 */
-    : R.reachCapped ? "볼트 길이로 물릴 수 있는 최대 "+f1(R.LeShow)+" mm를 가정했습니다 — 밀어서 실제 값으로"
+    : R.reachCapped ? "이 볼트 길이로는 최대 "+f1(R.LeShow)+" mm까지 물립니다 — 밀어서 실제 물림을 맞추세요"
     : R.LeAssume!=null
-                    ? "적합 기준 "+f1(R.LeShow)+" mm 물림 가정 — 밀어서 실제 값으로"
+                    ? "적합 기준 "+f1(R.LeShow)+" mm — 밀어서 실제 물림을 맞추세요"
     :                 "밀어서 실제 물림 길이를 맞추세요";
   $("leReset").hidden=!R.hasLe&&!lePending;
 
@@ -1490,7 +1501,7 @@ function setDigits(str){
    Trem = 체결 마찰분 Tfric + 고정제 저항분 Tadh [N·m], 막대는 예상 파단 토크 대비 비율(90% 눈금) */
 function renderRemoval(){
   const card=$("remCard");
-  if(!R||!R.Trem||R.remRatio==null){card.hidden=true;return;}
+  if(!R||!R.Trem||R.remRatio==null||needLe()){card.hidden=true;return;}
   card.hidden=false;
   const L=R.L;
   $("remGrade").textContent=L.label+" · "+(L.red?"고강도":Math.max(L.bk,L.pv)>=12?"중강도":"저강도");
@@ -2215,7 +2226,8 @@ function writeBasis(){
   b.push(`<span class="st">${sn()} · 체결토크</span>`
     +`M = F × [0.16·P + 0.58·d₂·μ<sub>G</sub> + (D<sub>Km</sub>/2)·μ<sub>K</sub>]<br>`
     +`= ${f0(R.Feff)} × [0.16×${R.p} + 0.58×${f2(d2)}×${R.mu} + (${f2(DKm)}/2)×${R.mu}]`
-    +` = <b>${sig3(R.Trec)} N·m</b><br>`
+    +(needLe()?` → <span class="wr">물림 깊이를 넣어야 권장 토크가 나옵니다</span><br>`
+             :` = <b>${sig3(R.Trec)} N·m</b><br>`)
     +`<span class="mut">마찰계수 <b>μ ${R.mu}</b> — VDI 2230 표 A5 <b>${R.kf.cls}등급</b> `
     +`(${R.kf.band[0]}~${R.kf.band[1]}) · ${esc(R.kf.label)}<br>`
     +`d₂ 유효경 ${f2(d2)} mm · D_Km 좌면 유효 마찰경 ${f2(DKm)} mm `
@@ -2227,10 +2239,10 @@ function writeBasis(){
     +`<span class="mut">— 관행식 T = K·F·d로 환산한 값입니다. `
     +`<b>K와 μ는 같은 숫자가 아닙니다</b>: 피치 성분 0.16P가 K 안에 이미 들어 있어 `
     +`K 0.20은 μ 0.145에 해당합니다.</span>`
-    +`<br><span class="${R.kf.cls==="C"||R.kf.cls==="D"?"wr":"mut"}">`
+    +(needLe()?"":`<br><span class="${R.kf.cls==="C"||R.kf.cls==="D"?"wr":"mut"}">`
     +`이 등급 폭(μ ${R.kf.band[0]}~${R.kf.band[1]})만으로도 토크는 `
     +`<b>${sig3(R.Klo*R.Feff*R.d/1000)} ~ ${sig3(R.Khi*R.Feff*R.d/1000)} N·m</b> 범위입니다 — `
-    +`표면 상태를 잘못 고르면 이만큼 어긋납니다.</span>`
+    +`표면 상태를 잘못 고르면 이만큼 어긋납니다.</span>`)
     +srcTag("vdi","nutf"));
   b.push(`<span class="st">${sn()} · 체결 중 조합응력</span>인장 σ = ${R.sigma.toFixed(0)} MPa · 비틀림 τ = ${R.tau.toFixed(0)} MPa `
     +`<span class="mut">(나사부 토크 ÷ W<sub>p</sub>, W<sub>p</sub> = π·d<sub>S</sub>³/16, d<sub>S</sub> = ${f2(R.d-0.938194*R.p)} mm)</span><br>`
@@ -2514,14 +2526,16 @@ function ownCompare(same){
   const mid=o.slice().sort((a,b)=>a-b)[Math.floor(o.length/2)];
   const gap=(R.Trec/mid-1)*100, near=Math.abs(gap)<=15;
   /* 물릴 나사부가 없으면 앱 권장 토크가 없다 — "0.00 N·m (−100%)"로 비교하지 않는다 */
-  const app = R.Trec>0
+  const app = needLe()
+    ? ` · <span class="wr">물림 깊이를 넣으면 앱 권장 토크와 비교합니다</span>`
+    : R.Trec>0
     ? ` · 현재 설정의 앱 권장 <b>${sig3(R.Trec)} N·m</b> `
       +`<span class="${near?"good":"wr"}">(${gap>0?"+":""}${gap.toFixed(0)}%)</span>`
     : ` · <span class="wr">현재 설정은 물릴 나사부가 없어 앱 권장 토크가 없습니다</span>`;
   return `<p style="margin:0 0 10px"><b>사내 권장 체결 토크</b> — M${R.d} ${HEAD[S.head].label} ${o.length}건 `
     +(lo===hi?`<b>${sig3(lo)} N·m</b>`:`<b>${sig3(lo)} ~ ${sig3(hi)} N·m</b> (중앙 ${sig3(mid)})`)
     +app
-    +(R.limited&&R.Trec>0?` <span class="wr">— 앱은 뽑힘 여유를 지키려 토크를 하향 제한한 상태입니다</span>`:``)+`. `
+    +(R.limited&&R.Trec>0&&!needLe()?` <span class="wr">— 앱은 뽑힘 여유를 지키려 토크를 하향 제한한 상태입니다</span>`:``)+`. `
     +`<span class="mut">사내 값은 시트 산정값의 90%이고 강도구분·모재가 적혀 있지 않습니다 — `
     +`앱 설정(${R.cls} · ${MAT[S.mat].label} · ${KF[S.k].label})과 조건이 다르면 그만큼 벌어집니다.</span></p>`;
 }
@@ -2637,7 +2651,7 @@ function toast(msg){
 /* 권장 토크 숫자를 누르면 "12.3 N·m" 꼴로 복사 — Clipboard API, 막히면 textarea + execCommand */
 $("copyBtn").onclick=async()=>{
   /* 화면에 권장 토크가 없으면(사양 오류·축력 0) 복사할 숫자도 없다 — "0.00"이나 직전 값을 내보내지 않는다 */
-  if(!R||!(R.Trec>0)){toast("복사할 권장 토크가 없습니다");return;}
+  if(!R||!(R.Trec>0)||needLe()){toast(needLe()?"물림 깊이를 먼저 넣으세요":"복사할 권장 토크가 없습니다");return;}
   const txt=sig3(R.Trec)+" N·m";
   try{await navigator.clipboard.writeText(txt);toast(txt+" 복사됨");}
   catch(e){

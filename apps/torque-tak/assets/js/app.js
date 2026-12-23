@@ -168,6 +168,7 @@ const PG_VDI=new Set(["S45C","SCM440","SS400","FC250"]);
    나사 고정제 (혐기성 threadlocker)
    bk/pv : M10 강재 볼트·너트, 24h @22°C, ISO 10964 [N·m]
    출처  : Henkel 공식 TDS 및 제품 스펙 (src 필드에 표기)
+   243 = TDS 2025-04 (예전 값 26/24는 구판) · 290 = TDS 2022-02 (예전 값 20/10은 틀린 값)
    ══════════════════════════════════════════════════════════ */
 const LOCK={
   none:{label:"없음",  full:"나사 고정제 없음", bk:0, pv:0, desc:"고정제를 쓰지 않습니다"},
@@ -175,23 +176,24 @@ const LOCK={
         src:"TDS", desc:"M2~M6 · 표준 공구로 분해 · 소경 볼트 전용"},
   L242:{label:"242",  full:"LOCTITE 242 (파랑·중강도)", bk:12, pv:5,  dmin:6, dmax:20, tmax:150, red:false,
         src:"공표값", desc:"M6~M20 · 범용 중강도"},
-  L243:{label:"243",  full:"LOCTITE 243 (파랑·중강도·내유)", bk:26, pv:24, dmin:6, dmax:20, tmax:150, red:false,
+  L243:{label:"243",  full:"LOCTITE 243 (파랑·중강도·내유)", bk:22, pv:9, dmin:6, dmax:20, tmax:150, red:false,
         src:"TDS", desc:"M6~M20 · 유분 오염 허용 · 가장 널리 쓰임"},
   L271:{label:"271",  full:"LOCTITE 271 (빨강·고강도)", bk:26, pv:33, dmin:8, dmax:25, tmax:150, red:true,
         src:"제품 스펙", desc:"M8~M25 · 분해에 250°C 가열 필요"},
   L272:{label:"272",  full:"LOCTITE 272 (주황·고강도·내열)", bk:22, pv:24, dmin:8, dmax:36, tmax:200, red:true,
         src:"제품 스펙", desc:"200°C까지 · 분해에 가열 필요"},
-  L290:{label:"290",  full:"LOCTITE 290 (초록·침투형)", bk:20, pv:10, dmin:3, dmax:20, tmax:150, red:false,
-        src:"공표값", wick:true, desc:"조립 후 모세관 침투 도포"}
+  L290:{label:"290",  full:"LOCTITE 290 (초록·침투형)", bk:10, pv:29, dmin:3, dmax:20, tmax:150, red:false,
+        src:"TDS", wick:true, desc:"조립 후 모세관 침투 도포 · 분해에 250°C 가열이 필요할 수 있음"}
 };
 
-/* 호칭경 보정 — LOCTITE 243 TDS 실측 3점 (M6:3 / M10:26 / M16:44 N·m) 기반 로그-로그 보간 */
-const LOCK_PTS=[[6,3/26],[10,1],[16,44/26]];
-/* 입력: 호칭경 d [mm] / 출력: M10 대비 고정제 토크 배율(무차원). M10에서 1, M6 ≈ 0.115, M16 ≈ 1.69 */
+/* 호칭경 보정 — LOCTITE 243 TDS(2025-04) 실측 3점 (M6:9 / M10:22 / M16:50 N·m) 기반 로그-로그 보간.
+   M6·M16 값을 공개한 제품이 243뿐이라 다른 등급에도 같은 배율을 쓴다. */
+const LOCK_PTS=[[6,9/22],[10,1],[16,50/22]];
+/* 입력: 호칭경 d [mm] / 출력: M10 대비 고정제 토크 배율(무차원). M10에서 1, M6 ≈ 0.41, M16 ≈ 2.27 */
 function lockSizeF(d){
   const P=LOCK_PTS, sl=(i,j)=>Math.log(P[j][1]/P[i][1])/Math.log(P[j][0]/P[i][0]);
-  /* M6 미만은 실측 구간 밖 — 적합 구간의 지수(약 4.2)를 그대로 외삽하면
-     과소평가가 심해지므로 물리 하한(면적×반경 ∝ d³)으로 제한한다. */
+  /* M6 미만은 실측 구간 밖 — M6~M10 구간의 지수(약 1.75)로 외삽하되, TDS가 바뀌어 지수가
+     커져도 과소평가하지 않게 물리 한계(면적×반경 ∝ d³)의 3을 넘지 않게 한다. */
   if(d<P[0][0]) return P[0][1]*Math.pow(d/P[0][0],Math.min(3,sl(0,1)));
   if(d>=P[2][0]) return P[2][1]*Math.pow(d/P[2][0],sl(1,2));
   const i=d<P[1][0]?0:1;
@@ -719,7 +721,7 @@ function compute(o,_probe){
   let adhBase=null;
   if(L.bk>0){
     const eng = hasLe ? o.Le : nutH(d);
-    /* 이탈(breakaway)과 프리베일링 중 큰 쪽으로 보수 산정한다. 271·272는 프리베일이 더 커서
+    /* 이탈(breakaway)과 프리베일링 중 큰 쪽으로 보수 산정한다. 271·272·290은 프리베일이 더 커서
        실제로 쓰이는 값이 이탈 토크가 아니다 — 화면에 어느 쪽을 썼는지 밝힌다. */
     adhBase = L.pv>L.bk ? "pv" : "bk";
     Tadh = Math.max(L.bk,L.pv) * lockSizeF(d) * (eng/nutH(d)) * (M.act||0.0001);
@@ -1168,7 +1170,10 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",
 /* 앱 상태 S — 사용자 입력의 전부. render는 S만 보고 compute 입력을 만들고, saveState가 통째로 저장한다.
    spec 사양 문자열 · cls/head/mat/k/washer/lock 선택값(표의 키) · preload [%] · Le 물림 [mm]
    loadType/load 작용 하중 [N] · headAuto 머리를 문자열이 정하는지 · shank 비나사부 [mm] · slevel 해석 수준 */
-const S={spec:"M5-12",cls:"12.9",head:"std",mat:"S45C",k:"dry",washer:"none",lock:"none",
+/* mat은 null로 시작한다 — 예전 기본값 S45C를 알루미늄 탭에서 안 바꾸면 토크가 약 2배로 나왔다.
+   matPicked는 사용자가 직접 골랐는지 — 이 키가 없는 예전 저장값의 S45C는 기본값일 수 있어 다시 묻는다 */
+const S={spec:"M5-12",cls:"12.9",head:"std",mat:null,matPicked:false,k:"dry",washer:"none",lock:"none",
+         kPrev:null,                 // 고정제를 골라 체결 조건이 자동으로 바뀌었을 때 돌아갈 원래 조건
          preload:70,Le:0,loadType:"none",load:0,headAuto:true,
          shank:0,slevel:"embed",     // shank 0 = 비나사부 미고려
          lenSlider:true,             // 볼트 길이도 슬라이더로 조절할지 (선택 · 기본 켜짐)
@@ -1183,6 +1188,25 @@ let lePending=null;                  // 길이가 판재보다 짧아 보류 중
    현장에서 같은 체결부를 반복해 보는 도구다. 새로 고칠 때마다 M5-12·S45C로
    돌아가면 매번 다시 세팅해야 한다. 저장값은 표에서 사라졌을 수 있으니
    키 존재를 하나씩 확인하고 받는다 — 못 믿을 입력으로 취급한다. */
+/* 나사 고정제를 바꾼다 — 고정제는 젖은 채로 조이므로 윤활로 작용한다(μ 0.14). 예전에는 고정제만 바뀌고
+   체결 조건이 건식(μ 0.18)으로 남아 권장 토크가 약 25% 높게 나왔다(M5-10 12.9 S45C Le 5: 9.20 → 7.37 N·m).
+   건식·스테인리스 건식일 때만 '나사 고정제'로 옮기고 원래 조건을 기억해 두었다가, 고정제를 빼면 되돌린다.
+   오일·도금·몰리브덴은 μ가 이미 더 낮아(토크가 낮은 쪽) 그대로 둔다. 반환: 바뀐 체결 조건의 키 | null */
+function pickLock(k){
+  const was=S.k;
+  S.lock=k;
+  if(k!=="none"){
+    if(S.k==="dry"||S.k==="sus"){S.kPrev=S.k;S.k="lock";}
+  }else{
+    if(S.kPrev&&S.k==="lock")S.k=S.kPrev;
+    S.kPrev=null;
+  }
+  return S.k!==was?S.k:null;
+}
+/* 물림 깊이가 미설정이라 권장 토크를 낼 수 없는 상태 — 화면·복사·계산 근거·사내 대조가 함께 본다.
+   compute는 적합 기준이나 볼트 길이 한도를 가정해 값을 내지만(단면도·눈금용) 토크로 보여 주지는 않는다.
+   물릴 나사부가 아예 없는 경우(noReach)는 이유가 다르므로 기존 문구를 그대로 쓴다. */
+const needLe=()=>!!R&&!R.hasLe&&!R.noReach;
 /* v2 — grip의 뜻이 바뀌었다(머리 밑 원통 구간 → 체결 두께 Lk). v1 값을 그대로 읽으면
    접시머리에서 물림이 머리 높이만큼 조용히 어긋나므로 키를 올려 새로 시작한다. */
 const LS_KEY="torque-tak/v2";
@@ -1215,7 +1239,12 @@ function loadState(){
      아무것도 선택되지 않은 채 그 등급으로 계산된다 */
   if(CLS_SEG.indexOf(o.cls)>=0)S.cls=o.cls;
   pick("head",HEAD); pick("mat",MAT); pick("k",KF);
-  pick("washer",WASHER); pick("lock",LOCK);
+  S.matPicked=o.matPicked===true||(S.mat!==null&&S.mat!=="S45C");
+  if(!S.matPicked)S.mat=null;
+  pick("washer",WASHER); pick("lock",LOCK); pick("kPrev",KF);
+  /* kPrev가 생기기 전 저장값은 고정제를 골라도 체결 조건이 건식으로 남아 있다 — 한 번 맞춰 준다.
+     그 뒤에 사용자가 일부러 건식을 고른 저장값에는 kPrev 키가 있으므로 건드리지 않는다 */
+  if(!("kPrev" in o)&&S.lock!=="none")pickLock(S.lock);
   if(PL_SEG.indexOf(+o.preload)>=0)S.preload=+o.preload;
   if(typeof o.slevel==="string"&&SLV_RANK[o.slevel]!=null)S.slevel=o.slevel;
   if(LOAD_SEG.some(x=>x.v===o.loadType))S.loadType=o.loadType;
@@ -1241,6 +1270,26 @@ const IC={
 /* ══════════════════════════════════════════════════════════
    렌더
    ══════════════════════════════════════════════════════════ */
+/* 결과 영역을 비운다 — 사양 오류나 탭 모재 미선택처럼 계산할 수 없을 때.
+   title·desc는 판정 띠, note는 물림 카드 안내 문구 */
+function blankResult(title,desc,note){
+  /* 이전 사양의 결과를 남기지 않는다 — R이 남아 있으면 화면은 "—"인데 복사 버튼은
+     직전 사양의 토크를 복사하고, 분해 토크 카드·계산 근거가 옛 사양 값을 계속 보였다 */
+  R=null;
+  setState("idle"); $("digits").textContent="—"; lastDigits="";
+  $("bandWrench").textContent=""; $("bandForce").textContent="";
+  $("vTitle").textContent=title; $("vDesc").textContent=desc;
+  $("vIcon").innerHTML=IC.na; lastIcon=null;   // 직접 덮었으니 가드도 풀어둬야 복구된다
+  ["sForce","sUtil","sBreak","leRead"].forEach(i=>$(i).textContent="—");
+  $("draw").innerHTML=""; $("chkList").innerHTML=""; $("chkTags").innerHTML="";
+  lastChkKey=null;                             // 목록을 비웠으니 가드도 풀어야 복구된다
+  $("remCard").hidden=true; $("gripRow").hidden=true; $("leFit").hidden=true;
+  $("lenWrap").hidden=true; $("leReset").hidden=true;
+  $("leNote").textContent=note;
+  $("basis").innerHTML=""; $("measBody").innerHTML=""; $("measSumm").textContent="";
+  $("measWarn").textContent=""; $("measCnt").textContent="—";
+}
+
 /* 화면 전체 갱신 — S → parse → 볼트 길이 우선 물림 유도 → compute → R → 각 영역.
    fast=true는 슬라이더 드래그 중 경로: 숫자·검토 목록·분해 토크·단면도·슬라이더만 갱신하고
    칩·세그먼트·계산 근거·실측 대조·저장은 건너뛴다(드래그가 끝나면 전체 render가 다시 돈다). */
@@ -1250,22 +1299,9 @@ function render(fast){
   if(!fast){ pr.innerHTML=""; $("clearBtn").classList.toggle("show",S.spec.length>0); }
 
   if(P.err){
-    /* 이전 사양의 결과를 남기지 않는다 — R이 남아 있으면 화면은 "—"인데 복사 버튼은
-       직전 사양의 토크를 복사하고, 분해 토크 카드·계산 근거가 옛 사양 값을 계속 보였다 */
-    R=null;
     $("err").textContent=P.err; $("err").hidden=false;
-    setState("idle"); $("digits").textContent="—"; lastDigits="";
-    $("bandWrench").textContent=""; $("bandForce").textContent="";
-    $("vTitle").textContent="사양 입력 필요"; $("vDesc").textContent="";
-    $("vIcon").innerHTML=IC.na; lastIcon=null;   // 직접 덮었으니 가드도 풀어둬야 복구된다
-    ["sForce","sUtil","sBreak","leRead"].forEach(i=>$(i).textContent="—");
-    $("draw").innerHTML=""; $("chkList").innerHTML=""; $("chkTags").innerHTML="";
-    lastChkKey=null;                             // 목록을 비웠으니 가드도 풀어야 복구된다
-    $("remCard").hidden=true; $("gripRow").hidden=true; $("leFit").hidden=true;
-    $("lenWrap").hidden=true; $("leReset").hidden=true;
-    $("leNote").textContent="사양을 바로잡으면 물림 검토가 다시 나옵니다";
-    $("basis").innerHTML=""; $("measBody").innerHTML=""; $("measSumm").textContent="";
-    $("measWarn").textContent=""; $("measCnt").textContent="—";
+    $("matPick").hidden=true;
+    blankResult("사양 입력 필요","","사양을 바로잡으면 물림 검토가 다시 나옵니다");
     buildQuick(); return;
   }
   $("err").hidden=true;
@@ -1274,6 +1310,18 @@ function render(fast){
      '표준'으로 돌아가 접시 M6 10.9가 10.7 → 18.6 N·m(+74%)로 조용히 바뀌었다. */
   if(!P.headAssumed){S.head=P.head;S.headAuto=true;}
   else if(S.headAuto)S.head="std";
+  /* 탭 모재를 고르기 전에는 계산하지 않는다 — 물림이 얕으면 재질에 따라 권장 토크가 절반 이하로 갈린다 */
+  const noMat=!S.mat;
+  $("matPick").hidden=!noMat;
+  $("leCtl").toggleAttribute("inert",noMat);     // 눈금이 모재로 정해지므로 고르기 전에는 잠근다
+  if(noMat){
+    blankResult("탭 모재를 고르세요","재질에 따라 권장 토크가 크게 달라질 수 있습니다",
+                "탭 모재를 고르면 물림 깊이를 맞출 수 있습니다");
+    $("bandWrench").innerHTML="<b>탭 모재 선택 필요</b>";
+    buildQuick();
+    if(!fast){buildSegs(); ensureChipVisible(); showRows(); queueSave();}
+    return;
+  }
   /* 볼트 길이 우선 — 길이가 바뀌면 판재(체결 두께)는 그대로 두고 물림이 따라온다.
      길이 슬라이더·사양 직접 편집·머리 형상 변경이 전부 여기로 모인다.
      S.grip은 체결 두께 Lk(판재 두께)다. 접시는 카운터싱크가 판재 안에 들어가므로
@@ -1332,7 +1380,13 @@ function render(fast){
   /* 히어로 영역 — 판정 색, 권장 토크 숫자, 토크렌치 ±10% 범위, 산포 축력 범위, 판정 문구 */
   setState(R.lvl);
   /* 걸 수 있는 축력이 0이면 권장 토크라는 값이 없다 — 0.00을 띄우면 계산된 권장값으로 읽힌다 */
-  if(R.Trec>0){
+  if(needLe()){
+    /* 물림을 모르면 숫자를 내지 않는다 — 예전에는 볼트가 길이만큼 다 물린다고 가정해
+       M5-10 고정제가 7.37(Le 5)이 아니라 10.5 N·m로 떴고, 그 값이 그대로 현장에 쓰일 수 있었다 */
+    setDigits("—");
+    $("bandWrench").innerHTML="<b>물림 깊이 입력 필요</b>";
+    $("bandForce").textContent="볼트가 탭에 실제로 물린 길이를 넣으면 권장 토크가 나옵니다";
+  }else if(R.Trec>0){
     setDigits(sig3(R.Trec));
     $("bandWrench").innerHTML="토크렌치 ±10% → <b>"+sig3(R.Trec*.9)+" ~ "+sig3(R.Trec*1.1)+"</b> N·m";
     $("bandForce").innerHTML="실제 축력은 마찰 산포로 <b>"+f0(R.Flo)+" ~ "+f0(R.Fhi)+" N</b> 범위";
@@ -1344,7 +1398,9 @@ function render(fast){
 
   $("verdict").classList.toggle("idle",R.lvl==="idle");
   $("vTitle").textContent=R.tag;
-  $("vDesc").textContent=R.txt;
+  /* compute의 미설정 문구는 "가정 물림으로 토크를 냈다"는 설명이라 토크를 숨긴 화면과 맞지 않는다 */
+  $("vDesc").textContent=needLe()&&R.lvl==="idle"
+    ?"뽑힘·나사산 수는 물림을 넣어야 판정합니다 · 적합 기준 "+f1(R.LeOk)+" mm":R.txt;
   if(R.lvl!==lastIcon){                 // 아이콘은 판정이 바뀔 때만 다시 만든다
     lastIcon=R.lvl;
     $("vIcon").innerHTML=R.lvl==="ok"?IC.ok:R.lvl==="bad"?IC.bad:R.lvl==="warn"?IC.warn
@@ -1352,11 +1408,11 @@ function render(fast){
     $("vIcon").querySelectorAll("path").forEach(p=>p.setAttribute("stroke","#fff"));
   }
 
-  /* 통계 3칸 — 달성 축력 [N] · 항복 이용률 [%] · 예상 파단 토크 [N·m] */
-  $("sForce").innerHTML=f0(R.Feff)+'<small>N</small>';
-  $("sUtil").innerHTML=pctCmp(R.util,[0.90,1.0]).replace("%","")+'<small>%</small>';
+  /* 통계 3칸 — 달성 축력 [N] · 항복 이용률 [%] · 예상 파단 토크 [N·m]. 셋 다 물림에 좌우되므로 미설정이면 비운다 */
+  $("sForce").innerHTML=(needLe()?"—":f0(R.Feff))+'<small>N</small>';
+  $("sUtil").innerHTML=(needLe()?"—":pctCmp(R.util,[0.90,1.0]).replace("%",""))+'<small>%</small>';
   /* 물릴 나사부가 없으면 파단 토크도 없다 — 권장 토크와 같이 "—"로 둔다 (0.00은 계산값으로 읽힌다) */
-  $("sBreak").innerHTML=(R.Tbreak>0?sig3(R.Tbreak):"—")+'<small>N·m</small>';
+  $("sBreak").innerHTML=(R.Tbreak>0&&!needLe()?sig3(R.Tbreak):"—")+'<small>N·m</small>';
 
   /* 볼트 길이 슬라이더는 선택 — 켰을 때만 두 줄짜리 레이아웃이 된다 */
   const lo=lenOn();
@@ -1386,10 +1442,9 @@ function render(fast){
                         ? "비나사부 "+f1(S.shank)+" + 불완전 나사 "+f1(2*R.p)+" mm — 물림은 "+f1(cap)+" mm까지입니다"
                         : "볼트 길이 "+P.len+" mm 안에서 물림은 "+f1(cap)+" mm까지입니다")
     : R.hasLe       ? R.threads.toFixed(1)+"산 물림 · 최소 "+f1(R.LeMin)+" / 적합 "+f1(R.LeOk)+" mm"
-    /* 미설정이어도 무엇을 가정하고 토크를 냈는지는 밝힌다 */
-    : R.reachCapped ? "볼트 길이로 물릴 수 있는 최대 "+f1(R.LeShow)+" mm를 가정했습니다 — 밀어서 실제 값으로"
+    : R.reachCapped ? "이 볼트 길이로는 최대 "+f1(R.LeShow)+" mm까지 물립니다 — 밀어서 실제 물림을 맞추세요"
     : R.LeAssume!=null
-                    ? "적합 기준 "+f1(R.LeShow)+" mm 물림 가정 — 밀어서 실제 값으로"
+                    ? "적합 기준 "+f1(R.LeShow)+" mm — 밀어서 실제 물림을 맞추세요"
     :                 "밀어서 실제 물림 길이를 맞추세요";
   $("leReset").hidden=!R.hasLe&&!lePending;
 
@@ -1400,15 +1455,20 @@ function render(fast){
   updateSlider(false); drawSection();
   if(fast) return;                      // 드래그 중에는 여기서 종료
   buildQuick(); buildSegs(); ensureChipVisible();
-  $("vMat").textContent=MAT[S.mat].label;
+  showRows();
+  writeBasis(); fillMeas();
+  queueSave();
+}
+
+/* 체결 조건 행의 현재 값과 선택 입력(하중·비나사부) 블록 — 모재를 고르기 전에도 보여야 한다 */
+function showRows(){
+  $("vMat").textContent=S.mat?MAT[S.mat].label:"선택하세요";
   $("vHead").textContent=HEAD[S.head].label;
   $("vK").textContent=KF[S.k].label;
   $("vWasher").textContent=WASHER[S.washer].label;
   $("vLock").textContent=LOCK[S.lock].label;
   $("loadClr").hidden=S.loadType==="none";
   updateShankUI();
-  writeBasis(); fillMeas();
-  queueSave();
 }
 
 /* 비나사부 블록 — 입력이 있을 때만 해석 수준을 노출하고, 왜 못 쓰는지도 알려준다 */
@@ -1469,10 +1529,10 @@ function setDigits(str){
    Trem = 체결 마찰분 Tfric + 고정제 저항분 Tadh [N·m], 막대는 예상 파단 토크 대비 비율(90% 눈금) */
 function renderRemoval(){
   const card=$("remCard");
-  if(!R||!R.Trem||R.remRatio==null){card.hidden=true;return;}
+  if(!R||!R.Trem||R.remRatio==null||needLe()){card.hidden=true;return;}
   card.hidden=false;
   const L=R.L;
-  $("remGrade").textContent=L.label+" · "+(L.red?"고강도":L.bk>=12?"중강도":"저강도");
+  $("remGrade").textContent=L.label+" · "+(L.red?"고강도":Math.max(L.bk,L.pv)>=12?"중강도":"저강도");
   $("remGrade").className="rem-tag"+(L.red?" red":" blue");
   $("remVal").textContent=sig3(R.Trem);
   $("remRange").textContent="산포 감안 "+sig3(R.Trem*0.7)+" ~ "+sig3(R.Trem*1.3)+" N·m · 체결 토크의 "
@@ -1497,7 +1557,7 @@ function renderRemoval(){
       +(R.M.act<1?" 단, 비활성 모재라 실제 강도는 더 낮을 수 있습니다.":"");
   }
   if(R.d<6) foot.innerHTML+=' <span style="color:var(--ink-3)">M6 미만은 TDS 실측 구간 밖이라 외삽값입니다.</span>';
-  /* 271·272는 프리베일링 토크가 이탈 토크보다 커서 그쪽을 쓴다 — 라벨만 보고
+  /* 271·272·290은 프리베일링 토크가 이탈 토크보다 커서 그쪽을 쓴다 — 라벨만 보고
      "이탈 토크"로 읽으면 TDS 값과 대조가 안 맞는다 */
   if(R.adhBase==="pv")
     foot.innerHTML+=' <span style="color:var(--ink-3)">'+L.label+'은 프리베일링 토크 '+L.pv
@@ -2194,7 +2254,8 @@ function writeBasis(){
   b.push(`<span class="st">${sn()} · 체결토크</span>`
     +`M = F × [0.16·P + 0.58·d₂·μ<sub>G</sub> + (D<sub>Km</sub>/2)·μ<sub>K</sub>]<br>`
     +`= ${f0(R.Feff)} × [0.16×${R.p} + 0.58×${f2(d2)}×${R.mu} + (${f2(DKm)}/2)×${R.mu}]`
-    +` = <b>${sig3(R.Trec)} N·m</b><br>`
+    +(needLe()?` → <span class="wr">물림 깊이를 넣어야 권장 토크가 나옵니다</span><br>`
+             :` = <b>${sig3(R.Trec)} N·m</b><br>`)
     +`<span class="mut">마찰계수 <b>μ ${R.mu}</b> — VDI 2230 표 A5 <b>${R.kf.cls}등급</b> `
     +`(${R.kf.band[0]}~${R.kf.band[1]}) · ${esc(R.kf.label)}<br>`
     +`d₂ 유효경 ${f2(d2)} mm · D_Km 좌면 유효 마찰경 ${f2(DKm)} mm `
@@ -2206,10 +2267,10 @@ function writeBasis(){
     +`<span class="mut">— 관행식 T = K·F·d로 환산한 값입니다. `
     +`<b>K와 μ는 같은 숫자가 아닙니다</b>: 피치 성분 0.16P가 K 안에 이미 들어 있어 `
     +`K 0.20은 μ 0.145에 해당합니다.</span>`
-    +`<br><span class="${R.kf.cls==="C"||R.kf.cls==="D"?"wr":"mut"}">`
+    +(needLe()?"":`<br><span class="${R.kf.cls==="C"||R.kf.cls==="D"?"wr":"mut"}">`
     +`이 등급 폭(μ ${R.kf.band[0]}~${R.kf.band[1]})만으로도 토크는 `
     +`<b>${sig3(R.Klo*R.Feff*R.d/1000)} ~ ${sig3(R.Khi*R.Feff*R.d/1000)} N·m</b> 범위입니다 — `
-    +`표면 상태를 잘못 고르면 이만큼 어긋납니다.</span>`
+    +`표면 상태를 잘못 고르면 이만큼 어긋납니다.</span>`)
     +srcTag("vdi","nutf"));
   b.push(`<span class="st">${sn()} · 체결 중 조합응력</span>인장 σ = ${R.sigma.toFixed(0)} MPa · 비틀림 τ = ${R.tau.toFixed(0)} MPa `
     +`<span class="mut">(나사부 토크 ÷ W<sub>p</sub>, W<sub>p</sub> = π·d<sub>S</sub>³/16, d<sub>S</sub> = ${f2(R.d-0.938194*R.p)} mm)</span><br>`
@@ -2493,14 +2554,16 @@ function ownCompare(same){
   const mid=o.slice().sort((a,b)=>a-b)[Math.floor(o.length/2)];
   const gap=(R.Trec/mid-1)*100, near=Math.abs(gap)<=15;
   /* 물릴 나사부가 없으면 앱 권장 토크가 없다 — "0.00 N·m (−100%)"로 비교하지 않는다 */
-  const app = R.Trec>0
+  const app = needLe()
+    ? ` · <span class="wr">물림 깊이를 넣으면 앱 권장 토크와 비교합니다</span>`
+    : R.Trec>0
     ? ` · 현재 설정의 앱 권장 <b>${sig3(R.Trec)} N·m</b> `
       +`<span class="${near?"good":"wr"}">(${gap>0?"+":""}${gap.toFixed(0)}%)</span>`
     : ` · <span class="wr">현재 설정은 물릴 나사부가 없어 앱 권장 토크가 없습니다</span>`;
   return `<p style="margin:0 0 10px"><b>사내 권장 체결 토크</b> — M${R.d} ${HEAD[S.head].label} ${o.length}건 `
     +(lo===hi?`<b>${sig3(lo)} N·m</b>`:`<b>${sig3(lo)} ~ ${sig3(hi)} N·m</b> (중앙 ${sig3(mid)})`)
     +app
-    +(R.limited&&R.Trec>0?` <span class="wr">— 앱은 뽑힘 여유를 지키려 토크를 하향 제한한 상태입니다</span>`:``)+`. `
+    +(R.limited&&R.Trec>0&&!needLe()?` <span class="wr">— 앱은 뽑힘 여유를 지키려 토크를 하향 제한한 상태입니다</span>`:``)+`. `
     +`<span class="mut">사내 값은 시트 산정값의 90%이고 강도구분·모재가 적혀 있지 않습니다 — `
     +`앱 설정(${R.cls} · ${MAT[S.mat].label} · ${KF[S.k].label})과 조건이 다르면 그만큼 벌어집니다.</span></p>`;
 }
@@ -2530,7 +2593,7 @@ function openSheet(mode){
   if(mode==="mat"){
     strip("알루미늄은 필요 물림 깊이가 강재의 약 2배이고 한계 면압도 낮습니다. 실제 재질로 반드시 바꾸세요.");
     Object.entries(MAT).forEach(([k,v])=>opt(S.mat===k,v.label,v.desc+" · σu "+v.su+" / 한계면압 "+v.pG+" MPa",
-      ()=>{S.mat=k;closeSheet();render();}));
+      ()=>{S.mat=k;S.matPicked=true;closeSheet();render();}));
   }else if(mode==="head"){
     strip("접시·버튼은 머리 내력 80%가 규격값(ISO 10642), 조임 축력 52%는 제조사 공표값입니다. "
          +"저두 0.50은 사내 파단 시험 1점에 맞춘 자체값이라 근거가 가장 얇습니다. "
@@ -2540,12 +2603,14 @@ function openSheet(mode){
   }else if(mode==="k"){
     strip("마찰계수 μ는 VDI 2230 표 A5 등급값입니다. 등급 폭이 넓어 토크가 ±30%까지 갈리므로 "
          +"실제 표면 상태로 고르세요 — 방청유가 남아 있는 볼트에 건식 값을 쓰면 과체결됩니다.");
-    Object.entries(KF).forEach(([k,v])=>opt(S.k===k,v.label,v.desc,()=>{S.k=k;closeSheet();render();}));
+    Object.entries(KF).forEach(([k,v])=>opt(S.k===k,v.label,v.desc,()=>{S.k=k;S.kPrev=null;closeSheet();render();}));
   }else if(mode==="lock"){
-    strip("수치는 Henkel TDS 공칭값(M10·강재·24h·ISO 10964)입니다. 실제 제품 TDS로 반드시 대조하세요.");
+    strip("수치는 Henkel TDS 공칭값(M10·강재·24h·ISO 10964)입니다. 실제 제품 TDS로 반드시 대조하세요. "
+         +"고정제를 고르면 체결 조건도 건식에서 '나사 고정제'(μ "+KF.lock.mu+")로 함께 바뀝니다.");
     Object.entries(LOCK).forEach(([k,v])=>opt(S.lock===k,v.full,
-      v.bk>0?v.desc+" · M10 이탈 "+v.bk+" N·m ("+v.src+")":v.desc,
-      ()=>{S.lock=k;closeSheet();render();}));
+      v.bk>0?v.desc+" · M10 이탈 "+v.bk+" · 프리베일 "+v.pv+" N·m ("+v.src+")":v.desc,
+      ()=>{const c=pickLock(k);closeSheet();render();
+        if(c)toast("체결 조건도 함께 바뀌었습니다: "+KF[c].label);}));
   }else if(mode==="washer"){
     strip("연질 모재(알루미늄·SPCC·수지)에 고강도 볼트를 쓰면 와셔 없이는 좌면이 함몰됩니다. "
          +"스프링 와셔는 치수만 반영합니다 — 적정 축력에서는 눌려 평와셔와 같아지고 이완을 막지 못합니다.");
@@ -2614,7 +2679,7 @@ function toast(msg){
 /* 권장 토크 숫자를 누르면 "12.3 N·m" 꼴로 복사 — Clipboard API, 막히면 textarea + execCommand */
 $("copyBtn").onclick=async()=>{
   /* 화면에 권장 토크가 없으면(사양 오류·축력 0) 복사할 숫자도 없다 — "0.00"이나 직전 값을 내보내지 않는다 */
-  if(!R||!(R.Trec>0)){toast("복사할 권장 토크가 없습니다");return;}
+  if(!R||!(R.Trec>0)||needLe()){toast(needLe()?"물림 깊이를 먼저 넣으세요":"복사할 권장 토크가 없습니다");return;}
   const txt=sig3(R.Trec)+" N·m";
   try{await navigator.clipboard.writeText(txt);toast(txt+" 복사됨");}
   catch(e){
